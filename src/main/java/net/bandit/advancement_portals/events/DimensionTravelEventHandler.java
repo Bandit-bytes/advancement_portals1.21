@@ -6,18 +6,19 @@ import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
-
 
 import java.util.*;
 
-@EventBusSubscriber(modid = AdvPortalsMod.MODID, bus = EventBusSubscriber.Bus.GAME)
+@EventBusSubscriber(modid = AdvPortalsMod.MODID )
 public class DimensionTravelEventHandler {
 
     private static final Map<UUID, Long> recentWarnings = new HashMap<>();
@@ -29,17 +30,21 @@ public class DimensionTravelEventHandler {
         if (serverPlayer.isCreative()) return;
 
         Map<String, List<String>> dimensionAdvancements = Config.getDimensionAdvancements();
-        String dimensionId = event.getDimension().location().toString();
+
+        String dimensionId = resourceKeyId(event.getDimension());
 
         List<String> requiredAdvancements = dimensionAdvancements.get(dimensionId);
         if (requiredAdvancements == null || requiredAdvancements.isEmpty()) return;
 
+        MinecraftServer server = serverPlayer.level().getServer();
+        if (server == null) return;
+
         List<String> missingAdvancements = new ArrayList<>();
 
         for (String advId : requiredAdvancements) {
-            ResourceLocation id = ResourceLocation.parse(advId);
+            Identifier id = Identifier.parse(advId);
 
-            AdvancementHolder holder = serverPlayer.server.getAdvancements().get(id);
+            AdvancementHolder holder = server.getAdvancements().get(id);
             if (holder == null || !serverPlayer.getAdvancements().getOrStartProgress(holder).isDone()) {
                 missingAdvancements.add(advId);
             }
@@ -63,10 +68,9 @@ public class DimensionTravelEventHandler {
                 Component.literal("§cYou cannot travel to §6" + niceName + " §cuntil you complete:")
         );
 
-
         for (String advId : missingAdvancements) {
-            ResourceLocation id = ResourceLocation.parse(advId);
-            AdvancementHolder holder = serverPlayer.server.getAdvancements().get(id);
+            Identifier id = Identifier.parse(advId);
+            AdvancementHolder holder = server.getAdvancements().get(id);
 
             DisplayInfo display = (holder != null) ? holder.value().display().orElse(null) : null;
 
@@ -78,7 +82,7 @@ public class DimensionTravelEventHandler {
                         .append(title.copy().withStyle(style -> style
                                 .withItalic(false)
                                 .withColor(display.getType().getChatColor())
-                                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, description))
+                                .withHoverEvent(new HoverEvent.ShowText(description))
                         ))
                         .append(Component.literal(" [hover to read]").withStyle(style -> style
                                 .withColor(net.minecraft.ChatFormatting.GRAY)
@@ -90,6 +94,26 @@ public class DimensionTravelEventHandler {
                 serverPlayer.sendSystemMessage(Component.literal(" - §7" + advId));
             }
         }
+    }
+
+    private static String resourceKeyId(ResourceKey<?> key) {
+        try {
+            Object rl = key.getClass().getMethod("location").invoke(key);
+            if (rl != null) return rl.toString();
+        } catch (Throwable ignored) {}
+
+        try {
+            Object rl = key.getClass().getMethod("getValue").invoke(key);
+            if (rl != null) return rl.toString();
+        } catch (Throwable ignored) {}
+
+        String s = String.valueOf(key);
+        int slash = s.lastIndexOf(" / ");
+        int end = s.lastIndexOf(']');
+        if (slash >= 0 && end > slash) {
+            return s.substring(slash + 3, end);
+        }
+        return s;
     }
 
     private static String formatDimensionName(String rawId) {

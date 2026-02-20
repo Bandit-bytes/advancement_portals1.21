@@ -8,7 +8,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 import java.util.*;
 
-@EventBusSubscriber(modid = AdvPortalsMod.MODID, bus = EventBusSubscriber.Bus.MOD)
+@EventBusSubscriber(modid = AdvPortalsMod.MODID)
 public class Config {
 
     public static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();

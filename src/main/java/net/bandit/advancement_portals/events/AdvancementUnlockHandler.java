@@ -4,7 +4,7 @@ import net.bandit.advancement_portals.AdvPortalsMod;
 import net.bandit.advancement_portals.config.Config;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -13,7 +13,7 @@ import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-@EventBusSubscriber(modid = AdvPortalsMod.MODID, bus = EventBusSubscriber.Bus.GAME)
+@EventBusSubscriber(modid = AdvPortalsMod.MODID)
 public class AdvancementUnlockHandler {
 
     private static final Set<String> notifiedPlayers = ConcurrentHashMap.newKeySet();
@@ -22,7 +22,10 @@ public class AdvancementUnlockHandler {
     public static void onAdvancementUnlocked(AdvancementEvent.AdvancementEarnEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
 
-        ResourceLocation earnedId = event.getAdvancement().id();
+        var server = player.level().getServer();
+        if (server == null) return;
+
+        Identifier earnedId = event.getAdvancement().id();
         if (!isAdvancementRelevant(earnedId)) return;
 
         Map<String, List<String>> dimensionAdvancements = Config.getDimensionAdvancements();
@@ -33,9 +36,9 @@ public class AdvancementUnlockHandler {
             if (required == null || required.isEmpty()) continue;
 
             boolean allCompleted = required.stream().allMatch(advStr -> {
-                ResourceLocation id = ResourceLocation.parse(advStr);
+                Identifier id = Identifier.parse(advStr);
 
-                AdvancementHolder holder = player.server.getAdvancements().get(id);
+                AdvancementHolder holder = server.getAdvancements().get(id);
                 return holder != null && player.getAdvancements().getOrStartProgress(holder).isDone();
             });
 
@@ -54,7 +57,7 @@ public class AdvancementUnlockHandler {
         }
     }
 
-    private static boolean isAdvancementRelevant(ResourceLocation earned) {
+    private static boolean isAdvancementRelevant(Identifier earned) {
         Map<String, List<String>> map = Config.getDimensionAdvancements();
         String earnedStr = earned.toString();
         for (List<String> reqs : map.values()) {
