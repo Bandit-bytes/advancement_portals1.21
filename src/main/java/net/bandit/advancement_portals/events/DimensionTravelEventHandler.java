@@ -23,8 +23,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/** Blocks dimension travel when the destination gate is incomplete. */
-@EventBusSubscriber(modid = AdvPortalsMod.MODID, bus = EventBusSubscriber.Bus.GAME)
+@EventBusSubscriber(modid = AdvPortalsMod.MODID)
 public final class DimensionTravelEventHandler {
     private static final Map<UUID, Integer> LAST_WARNING_TICK = new HashMap<>();
 

@@ -24,7 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Handles immediate and offline-safe advancement sharing for FTB Teams parties. */
-@EventBusSubscriber(modid = AdvPortalsMod.MODID, bus = EventBusSubscriber.Bus.GAME)
+@EventBusSubscriber(modid = AdvPortalsMod.MODID)
 public final class TeamAdvancementService {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Set<String> ACTIVE_GRANTS = ConcurrentHashMap.newKeySet();

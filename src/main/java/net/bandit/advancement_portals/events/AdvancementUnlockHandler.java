@@ -13,8 +13,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
 
-/** Announces the exact moment an advancement completes a configured gate. */
-@EventBusSubscriber(modid = AdvPortalsMod.MODID, bus = EventBusSubscriber.Bus.GAME)
+@EventBusSubscriber(modid = AdvPortalsMod.MODID)
 public final class AdvancementUnlockHandler {
     private AdvancementUnlockHandler() {
     }
@@ -26,10 +25,6 @@ public final class AdvancementUnlockHandler {
         }
     }
 
-    /**
-     * NeoForge 26.1.2 only fires AdvancementEarnEvent for advancements with display data.
-     * This catches hidden/display-less progression advancements without double-notifying visible ones.
-     */
     @SubscribeEvent
     public static void onHiddenAdvancementCompleted(AdvancementEvent.AdvancementProgressEvent event) {
         if (event.getProgressType() != AdvancementEvent.AdvancementProgressEvent.ProgressType.GRANT
