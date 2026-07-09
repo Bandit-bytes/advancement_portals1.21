@@ -4,7 +4,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 import java.util.List;
 
-/** Common/server configuration shared with the Forge 1.20.1 edition. */
+/** Common/server configuration kept in parity across supported Advancement Portals editions. */
 public final class Config {
     public static final ModConfigSpec SPEC;
 

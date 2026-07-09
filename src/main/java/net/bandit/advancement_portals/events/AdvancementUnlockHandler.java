@@ -7,7 +7,7 @@ import net.bandit.advancement_portals.gate.GateManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -27,7 +27,7 @@ public final class AdvancementUnlockHandler {
     }
 
     /**
-     * NeoForge 1.21.1 only fires AdvancementEarnEvent for advancements with display data.
+     * NeoForge 26.1.2 only fires AdvancementEarnEvent for advancements with display data.
      * This catches hidden/display-less progression advancements without double-notifying visible ones.
      */
     @SubscribeEvent
@@ -46,7 +46,7 @@ public final class AdvancementUnlockHandler {
             return;
         }
 
-        ResourceLocation earnedId = earned.id();
+        Identifier earnedId = earned.id();
         for (GateDefinition gate : GateManager.getGates()) {
             if (!gate.advancementIds().contains(earnedId)) {
                 continue;
@@ -63,9 +63,8 @@ public final class AdvancementUnlockHandler {
                             .withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD)
                             .append(Component.literal(dimensionName).withStyle(ChatFormatting.GOLD))
             );
-            player.displayClientMessage(
-                    Component.literal("You can now enter " + dimensionName + "!").withStyle(ChatFormatting.GREEN),
-                    true
+            player.sendOverlayMessage(
+                    Component.literal("You can now enter " + dimensionName + "!").withStyle(ChatFormatting.GREEN)
             );
         }
     }
@@ -73,7 +72,7 @@ public final class AdvancementUnlockHandler {
     private static boolean wasAlreadyUnlockedBeforeThisAdvancement(
             GateDefinition gate,
             GateManager.Evaluation evaluation,
-            ResourceLocation earnedId
+            Identifier earnedId
     ) {
         if (gate.matchMode() == GateDefinition.MatchMode.ALL) {
             return false;

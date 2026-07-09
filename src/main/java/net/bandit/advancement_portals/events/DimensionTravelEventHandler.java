@@ -9,8 +9,10 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permission;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -39,7 +41,7 @@ public final class DimensionTravelEventHandler {
             return;
         }
 
-        ResourceLocation destinationId = event.getDimension().location();
+        Identifier destinationId = event.getDimension().identifier();
         GateDefinition gate = GateManager.getGate(destinationId).orElse(null);
         if (gate == null) {
             return;
@@ -75,13 +77,23 @@ public final class DimensionTravelEventHandler {
         if (Config.BYPASS_SPECTATOR_PLAYERS.get() && player.isSpectator()) {
             return true;
         }
-        return Config.ALLOW_OPERATOR_BYPASS.get()
-                && player.hasPermissions(Config.OPERATOR_BYPASS_LEVEL.get());
+        if (!Config.ALLOW_OPERATOR_BYPASS.get()) {
+            return false;
+        }
+
+        Permission permission = switch (Config.OPERATOR_BYPASS_LEVEL.get()) {
+            case 1 -> Permissions.COMMANDS_MODERATOR;
+            case 2 -> Permissions.COMMANDS_GAMEMASTER;
+            case 3 -> Permissions.COMMANDS_ADMIN;
+            case 4 -> Permissions.COMMANDS_OWNER;
+            default -> Permissions.COMMANDS_GAMEMASTER;
+        };
+        return player.permissions().hasPermission(permission);
     }
 
     private static boolean canSendWarning(ServerPlayer player) {
         int cooldownTicks = Config.WARNING_COOLDOWN_SECONDS.get() * 20;
-        int currentTick = player.server.getTickCount();
+        int currentTick = player.level().getServer().getTickCount();
         Integer lastTick = LAST_WARNING_TICK.get(player.getUUID());
 
         if (cooldownTicks > 0 && lastTick != null && currentTick - lastTick < cooldownTicks) {
@@ -109,8 +121,8 @@ public final class DimensionTravelEventHandler {
                 : "Complete any one of the following advancements:";
         player.sendSystemMessage(Component.literal(instruction).withStyle(ChatFormatting.GRAY));
 
-        for (ResourceLocation advancementId : evaluation.missingAdvancements()) {
-            AdvancementHolder advancement = player.server.getAdvancements().get(advancementId);
+        for (Identifier advancementId : evaluation.missingAdvancements()) {
+            AdvancementHolder advancement = player.level().getServer().getAdvancements().get(advancementId);
             if (advancement == null) {
                 player.sendSystemMessage(
                         Component.literal("  • Unknown advancement: ")
@@ -141,9 +153,8 @@ public final class DimensionTravelEventHandler {
             }
         }
 
-        player.displayClientMessage(
-                Component.literal(dimensionName + " is still locked.").withStyle(ChatFormatting.RED),
-                true
+        player.sendOverlayMessage(
+                Component.literal(dimensionName + " is still locked.").withStyle(ChatFormatting.RED)
         );
     }
 }

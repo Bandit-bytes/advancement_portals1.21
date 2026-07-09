@@ -29,6 +29,6 @@ side = "BOTH"
 [[dependencies."${mod_id}"]]
 modId = "ftbteams"
 type = "optional"
-versionRange = "[2101.1.0,)"
+versionRange = "[26.1.2.1,27)"
 ordering = "AFTER"
-side = "BOTH"
+side = "SERVER"
