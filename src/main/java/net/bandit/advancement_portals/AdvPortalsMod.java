@@ -1,40 +1,38 @@
 package net.bandit.advancement_portals;
 
-
+import com.mojang.logging.LogUtils;
 import net.bandit.advancement_portals.config.Config;
-import net.neoforged.api.distmarker.Dist;
+import net.bandit.advancement_portals.gate.GateManager;
+import net.bandit.advancement_portals.team.FTBTeamsCompat;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.server.ServerStartingEvent;
-
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import org.slf4j.Logger;
 
 @Mod(AdvPortalsMod.MODID)
-public class AdvPortalsMod {
+public final class AdvPortalsMod {
     public static final String MODID = "advancement_portals";
+    public static final Logger LOGGER = LogUtils.getLogger();
 
     public AdvPortalsMod(IEventBus modEventBus, ModContainer modContainer) {
-        modEventBus.addListener(this::commonSetup);
-        NeoForge.EVENT_BUS.register(this);
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
-    }
-
-    private void commonSetup(final FMLCommonSetupEvent event) {
+        NeoForge.EVENT_BUS.register(this);
     }
 
     @SubscribeEvent
-    public void onServerStarting(ServerStartingEvent event) {
-    }
-    @EventBusSubscriber(modid = MODID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
-    public static class ClientModEvents {
-        @SubscribeEvent
-        public static void onClientSetup(FMLClientSetupEvent event) {
+    public void onServerStarted(ServerStartedEvent event) {
+        GateManager.reloadAndValidate(event.getServer());
+
+        if (Config.ENABLE_FTB_TEAM_ADVANCEMENT_SHARING.get()) {
+            if (FTBTeamsCompat.isModLoaded()) {
+                LOGGER.info("FTB Teams advancement sharing is enabled.");
+            } else {
+                LOGGER.info("FTB Teams advancement sharing is enabled in config, but FTB Teams is not installed. Continuing without it.");
+            }
         }
     }
 }

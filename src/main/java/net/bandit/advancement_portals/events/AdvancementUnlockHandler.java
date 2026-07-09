@@ -2,6 +2,9 @@ package net.bandit.advancement_portals.events;
 
 import net.bandit.advancement_portals.AdvPortalsMod;
 import net.bandit.advancement_portals.config.Config;
+import net.bandit.advancement_portals.gate.GateDefinition;
+import net.bandit.advancement_portals.gate.GateManager;
+import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -10,88 +13,71 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
 
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-
+/** Announces the exact moment an advancement completes a configured gate. */
 @EventBusSubscriber(modid = AdvPortalsMod.MODID, bus = EventBusSubscriber.Bus.GAME)
-public class AdvancementUnlockHandler {
-
-    private static final Set<String> notifiedPlayers = ConcurrentHashMap.newKeySet();
+public final class AdvancementUnlockHandler {
+    private AdvancementUnlockHandler() {
+    }
 
     @SubscribeEvent
     public static void onAdvancementUnlocked(AdvancementEvent.AdvancementEarnEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)) return;
-
-        ResourceLocation earnedId = event.getAdvancement().id();
-        if (!isAdvancementRelevant(earnedId)) return;
-
-        Map<String, List<String>> dimensionAdvancements = Config.getDimensionAdvancements();
-
-        for (Map.Entry<String, List<String>> entry : dimensionAdvancements.entrySet()) {
-            String dimensionId = entry.getKey();
-            List<String> required = entry.getValue();
-            if (required == null || required.isEmpty()) continue;
-
-            boolean allCompleted = required.stream().allMatch(advStr -> {
-                ResourceLocation id = ResourceLocation.parse(advStr);
-
-                AdvancementHolder holder = player.server.getAdvancements().get(id);
-                return holder != null && player.getAdvancements().getOrStartProgress(holder).isDone();
-            });
-
-            String key = player.getUUID() + "::" + dimensionId;
-
-            if (allCompleted && notifiedPlayers.add(key)) {
-                String niceName = formatDimensionName(dimensionId);
-
-                player.displayClientMessage(
-                        Component.literal("§aYou have unlocked access to §e" + niceName + "§a!"),
-                        false
-                );
-
-                player.sendSystemMessage(Component.literal("§e[✓] You can now enter " + niceName), true);
-            }
+        if (event.getEntity() instanceof ServerPlayer player) {
+            handleCompletedAdvancement(player, event.getAdvancement());
         }
     }
 
-    private static boolean isAdvancementRelevant(ResourceLocation earned) {
-        Map<String, List<String>> map = Config.getDimensionAdvancements();
-        String earnedStr = earned.toString();
-        for (List<String> reqs : map.values()) {
-            if (reqs == null) continue;
-            for (String s : reqs) {
-                if (earnedStr.equals(s)) return true;
-            }
+    /**
+     * NeoForge 1.21.1 only fires AdvancementEarnEvent for advancements with display data.
+     * This catches hidden/display-less progression advancements without double-notifying visible ones.
+     */
+    @SubscribeEvent
+    public static void onHiddenAdvancementCompleted(AdvancementEvent.AdvancementProgressEvent event) {
+        if (event.getProgressType() != AdvancementEvent.AdvancementProgressEvent.ProgressType.GRANT
+                || !event.getAdvancementProgress().isDone()
+                || event.getAdvancement().value().display().isPresent()
+                || !(event.getEntity() instanceof ServerPlayer player)) {
+            return;
         }
-        return false;
+        handleCompletedAdvancement(player, event.getAdvancement());
     }
 
-    private static String formatDimensionName(String rawId) {
-        return switch (rawId) {
-            case "minecraft:the_nether" -> "The Nether";
-            case "minecraft:the_end" -> "The End";
-            case "minecraft:overworld" -> "The Overworld";
-            default -> {
-                String[] parts = rawId.split(":");
-                if (parts.length == 2) {
-                    String path = parts[1].replace("_", " ");
-                    yield capitalizeWords(path);
-                }
-                yield rawId;
+    private static void handleCompletedAdvancement(ServerPlayer player, AdvancementHolder earned) {
+        if (!Config.ENABLE_DIMENSION_GATING.get() || !Config.SHOW_DIMENSION_UNLOCK_MESSAGES.get()) {
+            return;
+        }
+
+        ResourceLocation earnedId = earned.id();
+        for (GateDefinition gate : GateManager.getGates()) {
+            if (!gate.advancementIds().contains(earnedId)) {
+                continue;
             }
-        };
+
+            GateManager.Evaluation evaluation = GateManager.evaluate(player, gate);
+            if (!evaluation.unlocked() || wasAlreadyUnlockedBeforeThisAdvancement(gate, evaluation, earnedId)) {
+                continue;
+            }
+
+            String dimensionName = GateManager.formatDimensionName(gate.dimensionId());
+            player.sendSystemMessage(
+                    Component.literal("Dimension unlocked: ")
+                            .withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD)
+                            .append(Component.literal(dimensionName).withStyle(ChatFormatting.GOLD))
+            );
+            player.displayClientMessage(
+                    Component.literal("You can now enter " + dimensionName + "!").withStyle(ChatFormatting.GREEN),
+                    true
+            );
+        }
     }
 
-    private static String capitalizeWords(String input) {
-        String[] words = input.split(" ");
-        StringBuilder builder = new StringBuilder();
-        for (String word : words) {
-            if (!word.isEmpty()) {
-                builder.append(Character.toUpperCase(word.charAt(0)))
-                        .append(word.substring(1))
-                        .append(" ");
-            }
+    private static boolean wasAlreadyUnlockedBeforeThisAdvancement(
+            GateDefinition gate,
+            GateManager.Evaluation evaluation,
+            ResourceLocation earnedId
+    ) {
+        if (gate.matchMode() == GateDefinition.MatchMode.ALL) {
+            return false;
         }
-        return builder.toString().trim();
+        return evaluation.completedAdvancements().stream().anyMatch(id -> !id.equals(earnedId));
     }
 }

@@ -2,111 +2,148 @@ package net.bandit.advancement_portals.events;
 
 import net.bandit.advancement_portals.AdvPortalsMod;
 import net.bandit.advancement_portals.config.Config;
+import net.bandit.advancement_portals.gate.GateDefinition;
+import net.bandit.advancement_portals.gate.GateManager;
+import net.bandit.advancement_portals.team.TeamAdvancementService;
+import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 
-import java.util.*;
-
+/** Blocks dimension travel when the destination gate is incomplete. */
 @EventBusSubscriber(modid = AdvPortalsMod.MODID, bus = EventBusSubscriber.Bus.GAME)
-public class DimensionTravelEventHandler {
+public final class DimensionTravelEventHandler {
+    private static final Map<UUID, Integer> LAST_WARNING_TICK = new HashMap<>();
 
-    private static final Map<UUID, Long> recentWarnings = new HashMap<>();
-    private static final long WARNING_COOLDOWN_MS = 2000;
+    private DimensionTravelEventHandler() {
+    }
 
     @SubscribeEvent
     public static void onPlayerChangeDimension(EntityTravelToDimensionEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer serverPlayer)) return;
-        if (serverPlayer.isCreative()) return;
-
-        Map<String, List<String>> dimensionAdvancements = Config.getDimensionAdvancements();
-        String dimensionId = event.getDimension().location().toString();
-
-        List<String> requiredAdvancements = dimensionAdvancements.get(dimensionId);
-        if (requiredAdvancements == null || requiredAdvancements.isEmpty()) return;
-
-        List<String> missingAdvancements = new ArrayList<>();
-
-        for (String advId : requiredAdvancements) {
-            ResourceLocation id = ResourceLocation.parse(advId);
-
-            AdvancementHolder holder = serverPlayer.server.getAdvancements().get(id);
-            if (holder == null || !serverPlayer.getAdvancements().getOrStartProgress(holder).isDone()) {
-                missingAdvancements.add(advId);
-            }
+        Entity entity = event.getEntity();
+        if (!(entity instanceof ServerPlayer player)) {
+            return;
+        }
+        if (!Config.ENABLE_DIMENSION_GATING.get() || shouldBypass(player)) {
+            return;
         }
 
-        if (missingAdvancements.isEmpty()) return;
+        ResourceLocation destinationId = event.getDimension().location();
+        GateDefinition gate = GateManager.getGate(destinationId).orElse(null);
+        if (gate == null) {
+            return;
+        }
+
+        TeamAdvancementService.synchronizePortalRequirements(player, gate.advancementIds());
+
+        GateManager.Evaluation evaluation = GateManager.evaluate(player, gate);
+        if (evaluation.unlocked()) {
+            return;
+        }
 
         event.setCanceled(true);
-
-        UUID uuid = serverPlayer.getUUID();
-        long now = System.currentTimeMillis();
-        if (recentWarnings.containsKey(uuid) && now - recentWarnings.get(uuid) <= WARNING_COOLDOWN_MS) return;
-        recentWarnings.put(uuid, now);
-
-        if ("minecraft:the_end".equals(dimensionId)) {
-            serverPlayer.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 20 * 5, 0, false, false));
+        int retryDelayTicks = Config.BLOCKED_PORTAL_RETRY_DELAY_TICKS.get();
+        if (retryDelayTicks > 0) {
+            player.setPortalCooldown(retryDelayTicks);
         }
 
-        String niceName = formatDimensionName(dimensionId);
-        serverPlayer.sendSystemMessage(
-                Component.literal("§cYou cannot travel to §6" + niceName + " §cuntil you complete:")
-        );
-
-
-        for (String advId : missingAdvancements) {
-            ResourceLocation id = ResourceLocation.parse(advId);
-            AdvancementHolder holder = serverPlayer.server.getAdvancements().get(id);
-
-            DisplayInfo display = (holder != null) ? holder.value().display().orElse(null) : null;
-
-            if (display != null) {
-                Component title = display.getTitle();
-                Component description = display.getDescription();
-
-                Component line = Component.literal(" - ")
-                        .append(title.copy().withStyle(style -> style
-                                .withItalic(false)
-                                .withColor(display.getType().getChatColor())
-                                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, description))
-                        ))
-                        .append(Component.literal(" [hover to read]").withStyle(style -> style
-                                .withColor(net.minecraft.ChatFormatting.GRAY)
-                                .withItalic(true)
-                        ));
-
-                serverPlayer.sendSystemMessage(line);
-            } else {
-                serverPlayer.sendSystemMessage(Component.literal(" - §7" + advId));
-            }
+        if (canSendWarning(player)) {
+            sendLockedMessage(player, gate, evaluation);
         }
     }
 
-    private static String formatDimensionName(String rawId) {
-        return switch (rawId) {
-            case "minecraft:overworld" -> "The Overworld";
-            case "minecraft:the_nether" -> "The Nether";
-            case "minecraft:the_end" -> "The End";
-            default -> {
-                String[] parts = rawId.split(":");
-                String path = parts.length > 1 ? parts[1] : rawId;
-                path = path.replace("_", " ");
-                yield Arrays.stream(path.split(" "))
-                        .filter(s -> !s.isBlank())
-                        .map(s -> s.substring(0, 1).toUpperCase() + s.substring(1))
-                        .reduce((a, b) -> a + " " + b)
-                        .orElse(path);
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        LAST_WARNING_TICK.remove(event.getEntity().getUUID());
+    }
+
+    private static boolean shouldBypass(ServerPlayer player) {
+        if (Config.BYPASS_CREATIVE_PLAYERS.get() && player.isCreative()) {
+            return true;
+        }
+        if (Config.BYPASS_SPECTATOR_PLAYERS.get() && player.isSpectator()) {
+            return true;
+        }
+        return Config.ALLOW_OPERATOR_BYPASS.get()
+                && player.hasPermissions(Config.OPERATOR_BYPASS_LEVEL.get());
+    }
+
+    private static boolean canSendWarning(ServerPlayer player) {
+        int cooldownTicks = Config.WARNING_COOLDOWN_SECONDS.get() * 20;
+        int currentTick = player.server.getTickCount();
+        Integer lastTick = LAST_WARNING_TICK.get(player.getUUID());
+
+        if (cooldownTicks > 0 && lastTick != null && currentTick - lastTick < cooldownTicks) {
+            return false;
+        }
+
+        LAST_WARNING_TICK.put(player.getUUID(), currentTick);
+        return true;
+    }
+
+    private static void sendLockedMessage(
+            ServerPlayer player,
+            GateDefinition gate,
+            GateManager.Evaluation evaluation
+    ) {
+        String dimensionName = GateManager.formatDimensionName(gate.dimensionId());
+        player.sendSystemMessage(
+                Component.literal("Travel locked: ")
+                        .withStyle(ChatFormatting.RED, ChatFormatting.BOLD)
+                        .append(Component.literal(dimensionName).withStyle(ChatFormatting.GOLD))
+        );
+
+        String instruction = gate.matchMode() == GateDefinition.MatchMode.ALL
+                ? "Complete all of the following advancements:"
+                : "Complete any one of the following advancements:";
+        player.sendSystemMessage(Component.literal(instruction).withStyle(ChatFormatting.GRAY));
+
+        for (ResourceLocation advancementId : evaluation.missingAdvancements()) {
+            AdvancementHolder advancement = player.server.getAdvancements().get(advancementId);
+            if (advancement == null) {
+                player.sendSystemMessage(
+                        Component.literal("  • Unknown advancement: ")
+                                .withStyle(ChatFormatting.DARK_RED)
+                                .append(Component.literal(advancementId.toString()).withStyle(ChatFormatting.RED))
+                );
+                continue;
             }
-        };
+
+            DisplayInfo display = advancement.value().display().orElse(null);
+            if (display == null) {
+                player.sendSystemMessage(
+                        Component.literal("  • ")
+                                .withStyle(ChatFormatting.DARK_GRAY)
+                                .append(Component.literal(advancementId.toString()).withStyle(ChatFormatting.YELLOW))
+                );
+                continue;
+            }
+
+            Component title = display.getTitle().copy().withStyle(display.getType().getChatColor());
+            player.sendSystemMessage(Component.literal("  • ").withStyle(ChatFormatting.DARK_GRAY).append(title));
+
+            if (Config.SHOW_ADVANCEMENT_DESCRIPTIONS.get()) {
+                player.sendSystemMessage(
+                        Component.literal("      ")
+                                .append(display.getDescription().copy().withStyle(ChatFormatting.GRAY))
+                );
+            }
+        }
+
+        player.displayClientMessage(
+                Component.literal(dimensionName + " is still locked.").withStyle(ChatFormatting.RED),
+                true
+        );
     }
 }

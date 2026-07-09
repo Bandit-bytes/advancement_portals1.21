@@ -1,26 +1,23 @@
 modLoader = "javafml"
 loaderVersion = "${loader_version_range}"
 license = "${mod_license}"
-issueTrackerURL="https://github.com/Bandit-bytes/advancement_portals1.21/issues"
+issueTrackerURL = "https://github.com/Bandit-bytes/advancement_portals1.21/issues"
 
 [[mods]]
 modId = "${mod_id}"
 version = "${mod_version}"
 displayName = "${mod_name}"
-displayURL="https://pixeldreamstudios.net/"
-#logoFile="advancement_portals.png"
-#credits=""
+displayURL = "https://pixeldreamstudios.net/"
 authors = "${mod_authors}"
-description = '''Simple mod to gate dimensional travel with custom or default advancements! Any dimension. Any Advancement.'''
+description = '''${mod_description}'''
 
-[[mixins]]
-config = "${mod_id}.mixins.json"
 [[dependencies."${mod_id}"]]
 modId = "neoforge"
 type = "required"
 versionRange = "${neo_version_range}"
 ordering = "NONE"
 side = "BOTH"
+
 [[dependencies."${mod_id}"]]
 modId = "minecraft"
 type = "required"
@@ -28,3 +25,10 @@ versionRange = "${minecraft_version_range}"
 ordering = "NONE"
 side = "BOTH"
 
+# Optional integration. Reflection keeps Advancement Portals loadable when FTB Teams is absent.
+[[dependencies."${mod_id}"]]
+modId = "ftbteams"
+type = "optional"
+versionRange = "[2101.1.0,)"
+ordering = "AFTER"
+side = "BOTH"
